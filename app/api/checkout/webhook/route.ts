@@ -13,11 +13,7 @@ import { headers } from "next/headers";
 import { saveOrder } from "@/utils/saveOrder";
 import { tagBuyerInBeehiiv } from "@/utils/tagBuyerInBeehiiv";
 
-export const config = {
-  api: {
-    bodyParser: false,
-  },
-};
+
 
 export async function POST(req: Request) {
   const body = await req.text(); // raw body — DO NOT use req.json() here
