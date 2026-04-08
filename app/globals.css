@@ -1,26 +1,120 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+@theme {
+  --color-cream-50: #FAF8F4;
+  --color-cream-100: #F7F4EF;
+  --color-cream-200: #F0EEEA;
+  --color-cream-300: #E7E1D8;
+
+  --color-blue-100: #E8F1F5;
+  --color-blue-200: #D7E7EE;
+  --color-blue-300: #B8D4E0;
+  --color-blue-500: #7BA7BC;
+  --color-blue-600: #6A96AB;
+
+  --color-green-100: #EBF3EE;
+  --color-green-200: #DCEAE1;
+  --color-green-300: #C2D9CB;
+  --color-green-500: #8FAF9A;
+  --color-green-600: #4A7A5C;
+
+  --color-stone-100: #F3F1EC;
+  --color-stone-200: #EDE9E1;
+  --color-stone-300: #D8D6D0;
+  --color-stone-500: #B0AEA8;
+  --color-stone-700: #8C8A84;
+  --color-stone-800: #5A5955;
+  --color-stone-900: #2C2B28;
+
+  --font-sans: var(--font-plus-jakarta), sans-serif;
+
+  --tracking-tightest: -0.03em;
+
+  --shadow-card: 0 2px 16px rgba(44,43,40,0.07), 0 1px 4px rgba(44,43,40,0.04);
+  --shadow-card-hover: 0 8px 32px rgba(44,43,40,0.11), 0 2px 8px rgba(44,43,40,0.06);
+  --shadow-soft: 0 2px 10px rgba(44,43,40,0.05);
+  --shadow-button-backlit: 0 0 0 1px rgba(123,167,188,0.30), 0 0 16px rgba(123,167,188,0.20);
+  --shadow-button-backlit-hover: 0 0 0 1px rgba(123,167,188,0.40), 0 0 24px rgba(123,167,188,0.30), 0 4px 16px rgba(123,167,188,0.20);
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  scroll-behavior: smooth;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background-color: var(--color-cream-100);
+  color: var(--color-stone-900);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+@layer components {
+  .container-site {
+    @apply mx-auto max-w-6xl px-6 md:px-8;
+  }
+
+  .section-title {
+    @apply text-3xl font-semibold text-stone-900 md:text-4xl;
+    letter-spacing: var(--tracking-tightest);
+  }
+
+  .body-copy {
+    @apply text-sm font-light leading-7 text-stone-800 md:text-base;
+  }
+
+  .card-premium {
+  @apply rounded-3xl border border-stone-300 bg-cream-100 transition-all duration-300;
+  box-shadow: 0 4px 18px rgba(44,43,40,0.06),
+              0 1px 4px rgba(44,43,40,0.04);
+}
+
+
+  .card-premium-hover:hover {
+  transform: translateY(-3px);
+  border-color: #B0AEA8;
+  box-shadow: 0 12px 32px rgba(44,43,40,0.10),
+              0 4px 10px rgba(44,43,40,0.06);
+}
+
+  .card-premium-hover:hover {
+    box-shadow: var(--shadow-card-hover);
+  }
+
+  .badge-soft-blue {
+    @apply inline-flex items-center gap-2 rounded-full border border-blue-300 bg-blue-100 px-4 py-2 text-xs font-medium uppercase text-blue-500;
+    letter-spacing: 0.16em;
+  }
+
+  .badge-soft-green {
+    @apply inline-flex items-center gap-2 rounded-full border border-green-300 bg-green-100 px-3 py-1 text-xs font-medium text-green-600;
+  }
+
+  .btn-primary {
+  @apply inline-flex items-center justify-center rounded-full bg-blue-500 px-6 py-3 text-sm font-semibold text-white transition-all duration-300;
+  box-shadow: 0 0 0 1px rgba(123,167,188,0.3),
+              0 0 18px rgba(123,167,188,0.25);
+}
+
+
+  .btn-primary:hover {
+  transform: translateY(-1px);
+  background-color: #6A96AB;
+  box-shadow: 0 0 0 1px rgba(123,167,188,0.4),
+              0 0 26px rgba(123,167,188,0.35),
+              0 6px 18px rgba(123,167,188,0.2);
+}
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center rounded-full border border-stone-300 bg-transparent px-6 py-3 text-sm font-medium text-stone-800 transition-all duration-200 hover:border-stone-500 hover:bg-cream-200 hover:text-stone-900;
+  }
+
+  .input-premium {
+    @apply w-full rounded-full border border-blue-300 bg-white px-5 py-3 text-sm font-light text-stone-900 placeholder:text-stone-700 transition-all focus:border-blue-500 focus:outline-none;
+    box-shadow: 0 0 0 0 rgba(0, 0, 0, 0);
+  }
+
+  .input-premium:focus {
+    box-shadow: 0 0 0 4px rgba(123, 167, 188, 0.15);
+  }
 }
