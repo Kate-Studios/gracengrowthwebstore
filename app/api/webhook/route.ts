@@ -1,151 +1,420 @@
 // ============================================
-// app/(api)/webhook/route.ts
-// Stripe webhook handler — most critical file
-// This is the ONLY way orders get saved
-// Frontend success page is never trusted alone
-// Handles: deduplication, logging, order saving, emails
+// app/api/webhook/route.ts
+// Verified Stripe payment processing
+// Atomic order creation and event deduplication
+// Refund and dispute protection
 // ============================================
 
+import "server-only";
+
+import Stripe from "stripe";
 import { NextResponse } from "next/server";
+import { FieldValue } from "firebase-admin/firestore";
+
 import { stripe } from "@/lib/stripe";
-import { saveOrder } from "@/utils/saveOrder";
-import { isWebhookEventProcessed, logWebhookEvent } from "@/utils/logWebhookEvent";
-import { tagAsCustomer } from "@/lib/beehiiv";
-import { resend } from "@/lib/resend";
-import { getProductById } from "@/data/products";
+import { adminDb } from "@/lib/firebase-admin";
+import { normalizeEmail } from "@/services/payments";
+import { createVerifiedOrder } from "@/utils/saveOrder";
+
+import {
+  hasProcessedWebhookEvent,
+  recordProcessedWebhookEvent,
+} from "@/utils/logWebhookEvent";
+
+import {
+  blockPaymentAccess,
+} from "@/utils/paymentState";
 
 export const runtime = "nodejs";
+
+// ------------------
+// WEBHOOK HANDLER
+// ------------------
+
 export async function POST(req: Request) {
-  const body = await req.text();
-  const sig = req.headers.get("stripe-signature");
+  const signature = req.headers.get("stripe-signature");
+  const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
 
-  if (!sig) {
+  if (!webhookSecret) {
+    console.error("Stripe webhook secret is missing.");
+
     return NextResponse.json(
-      { error: "Missing stripe signature" },
-      { status: 400 }
-    );
-  }
-
-  let event;
-
-  // Step 1: Verify the webhook came from Stripe (not a fake request)
-  try {
-    event = stripe.webhooks.constructEvent(
-      body,
-      sig,
-      process.env.STRIPE_WEBHOOK_SECRET!
-    );
-  } catch (err) {
-    console.error("Webhook signature verification failed:", err);
-    return NextResponse.json(
-      { error: "Webhook signature invalid" },
-      { status: 400 }
-    );
-  }
-
-  // Step 2: Check for duplicate events (idempotency)
-  // Stripe can send the same event more than once — this prevents double orders
-  const alreadyProcessed = await isWebhookEventProcessed(event.id);
-  if (alreadyProcessed) {
-    console.log(`Webhook event ${event.id} already processed. Skipping.`);
-    return NextResponse.json({ received: true });
-  }
-
-  // Step 3: Handle the event
-  try {
-    if (event.type === "checkout.session.completed") {
-      const session = event.data.object;
-
-      const email = session.customer_email;
-      const productId = session.metadata?.productId;
-      const stripeSessionId = session.id;
-      const paymentIntentId =
-        typeof session.payment_intent === "string"
-          ? session.payment_intent
-          : session.payment_intent?.id ?? "";
-      const amountPaid = session.amount_total ?? 0;
-
-      if (!email || !productId) {
-        console.error("Missing email or productId in session", session.id);
-        return NextResponse.json(
-          { error: "Missing required session data" },
-          { status: 400 }
-        );
-      }
-
-      // Step 4: Save order to Firestore
-      await saveOrder({
-        email,
-        productId,
-        stripeSessionId,
-        paymentIntentId,
-        amountPaid,
-      });
-
-      // Step 5: Tag as customer in Beehiiv (marketing)
-      try {
-        await tagAsCustomer(email);
-      } catch (err) {
-        // Don't fail the webhook if Beehiiv fails
-        console.error("Beehiiv tagging failed:", err);
-      }
-
-      // Step 6: Send receipt + download email via Resend
-      const product = getProductById(productId);
-      try {
-        await resend.emails.send({
-          from: "Your Store <noreply@yourdomain.com>",
-          to: email,
-          subject: `Your purchase: ${product?.title ?? "Digital Product"}`,
-          html: `
-            <h2>Thank you for your purchase!</h2>
-            <p>You purchased: <strong>${product?.title}</strong></p>
-            <p>To access your download, visit your dashboard or click below:</p>
-            <a href="${process.env.NEXT_PUBLIC_URL}/dashboard/downloads"
-               style="background:#000;color:#fff;padding:12px 24px;border-radius:6px;text-decoration:none;display:inline-block;margin-top:16px;">
-              Access Your Download
-            </a>
-            <p style="margin-top:24px;color:#666;font-size:14px;">
-              If you purchased as a guest, use the email address you checked out with
-              to access your file.
-            </p>
-          `,
-        });
-      } catch (err) {
-        // Don't fail the webhook if email fails
-        console.error("Resend email failed:", err);
-      }
-    }
-
-    // Handle refunds — revoke access
-    if (event.type === "charge.refunded") {
-      const charge = event.data.object;
-      const paymentIntentId = charge.payment_intent as string;
-
-      if (paymentIntentId) {
-        const snapshot = await (await import("@/lib/firebase-admin"))
-          .adminDb
-          .collection("orders")
-          .where("paymentIntentId", "==", paymentIntentId)
-          .limit(1)
-          .get();
-
-        if (!snapshot.empty) {
-          await snapshot.docs[0].ref.update({ status: "refunded" });
-        }
-      }
-    }
-
-    // Step 7: Log the event as processed
-    await logWebhookEvent(event.id, event.type);
-  } catch (err) {
-    console.error("Webhook processing error:", err);
-    // Return 500 so Stripe retries the webhook automatically
-    return NextResponse.json(
-      { error: "Webhook processing failed" },
+      { error: "Webhook configuration error." },
       { status: 500 }
     );
   }
 
-  return NextResponse.json({ received: true });
+  if (!signature) {
+    return NextResponse.json(
+      { error: "Missing Stripe signature." },
+      { status: 400 }
+    );
+  }
+
+  let event: Stripe.Event;
+
+  // ------------------
+  // VERIFY SIGNATURE
+  // ------------------
+
+  try {
+    const body = await req.text();
+
+    event = stripe.webhooks.constructEvent(
+      body,
+      signature,
+      webhookSecret
+    );
+  } catch {
+    console.error("Stripe signature verification failed.");
+
+    return NextResponse.json(
+      { error: "Invalid webhook signature." },
+      { status: 400 }
+    );
+  }
+
+  // ------------------
+  // ENVIRONMENT PROTECTION
+  // ------------------
+
+  const expectedMode = process.env.STRIPE_EXPECTED_MODE;
+
+  if (
+    expectedMode !== "test" &&
+    expectedMode !== "live"
+  ) {
+    console.error("Stripe expected mode is not configured.");
+
+    return NextResponse.json(
+      { error: "Payment configuration error." },
+      { status: 500 }
+    );
+  }
+
+  if (event.livemode !== (expectedMode === "live")) {
+    console.error("Stripe environment mismatch.");
+
+    return NextResponse.json(
+      { error: "Payment environment mismatch." },
+      { status: 400 }
+    );
+  }
+
+  try {
+    switch (event.type) {
+      case "checkout.session.completed":
+      case "checkout.session.async_payment_succeeded":
+        await processCheckout(event, event.data.object);
+        break;
+
+      case "charge.refunded": {
+        const charge = event.data.object;
+
+        const paymentIntentId =
+          typeof charge.payment_intent === "string"
+            ? charge.payment_intent
+            : charge.payment_intent?.id;
+
+        if (paymentIntentId && charge.amount_refunded > 0) {
+          await processBlockedPayment(
+            event,
+            paymentIntentId,
+            "refunded"
+          );
+        }
+
+        break;
+      }
+
+      case "charge.dispute.created": {
+        const dispute = event.data.object;
+
+        let paymentIntentId =
+          typeof dispute.payment_intent === "string"
+            ? dispute.payment_intent
+            : dispute.payment_intent?.id;
+
+        if (!paymentIntentId) {
+          const chargeId =
+            typeof dispute.charge === "string"
+              ? dispute.charge
+              : dispute.charge.id;
+
+          const charge = await stripe.charges.retrieve(
+            chargeId
+          );
+
+          paymentIntentId =
+            typeof charge.payment_intent === "string"
+              ? charge.payment_intent
+              : charge.payment_intent?.id;
+        }
+
+        if (!paymentIntentId) {
+          throw new Error("Missing disputed payment ID.");
+        }
+
+        await processBlockedPayment(
+          event,
+          paymentIntentId,
+          "disputed"
+        );
+
+        break;
+      }
+
+      default:
+        // Ignore unsupported events.
+        break;
+    }
+
+    return NextResponse.json({ received: true });
+  } catch (error) {
+    console.error(
+      "Stripe webhook processing failed:",
+      event.id,
+      error instanceof Error
+        ? error.message
+        : "Unknown error"
+    );
+
+    // Stripe will retry failed webhook deliveries.
+    return NextResponse.json(
+      { error: "Webhook processing failed." },
+      { status: 500 }
+    );
+  }
+}
+
+// ------------------
+// PROCESS VERIFIED CHECKOUT
+// ------------------
+
+async function processCheckout(
+  event: Stripe.Event,
+  session: Stripe.Checkout.Session
+): Promise<void> {
+  // Never grant access for unpaid sessions.
+  if (session.payment_status !== "paid") {
+    return;
+  }
+
+  if (
+    session.mode !== "payment" ||
+    session.status !== "complete" ||
+    session.livemode !== event.livemode
+  ) {
+    throw new Error("Invalid checkout session.");
+  }
+
+  const rawEmail =
+    session.customer_details?.email ??
+    session.customer_email;
+
+  const productId = session.metadata?.productId;
+
+  const paymentIntentId =
+    typeof session.payment_intent === "string"
+      ? session.payment_intent
+      : session.payment_intent?.id;
+
+  const amountPaid = session.amount_total;
+  const currency = session.currency;
+
+  if (
+    !rawEmail ||
+    !productId ||
+    !paymentIntentId ||
+    amountPaid === null ||
+    !currency
+  ) {
+    throw new Error("Missing required payment information.");
+  }
+
+  const email = normalizeEmail(rawEmail);
+
+  // Confirm the underlying payment with Stripe.
+  const paymentIntent =
+    await stripe.paymentIntents.retrieve(
+      paymentIntentId,
+      { expand: ["latest_charge"] }
+    );
+
+  if (
+    paymentIntent.status !== "succeeded" ||
+    paymentIntent.amount_received !== amountPaid ||
+    paymentIntent.currency !== currency ||
+    paymentIntent.livemode !== event.livemode
+  ) {
+    throw new Error("Payment verification failed.");
+  }
+
+  const charge = paymentIntent.latest_charge;
+
+  if (!charge || typeof charge === "string") {
+    throw new Error("Unable to verify payment charge.");
+  }
+
+  // ------------------
+  // ATOMIC TRANSACTION
+  // ------------------
+
+  await adminDb.runTransaction(async (transaction) => {
+    const alreadyProcessed =
+      await hasProcessedWebhookEvent(
+        transaction,
+        event.id
+      );
+
+    if (alreadyProcessed) {
+      return;
+    }
+
+    const checkoutRef = adminDb
+      .collection("checkout_sessions")
+      .doc(session.id);
+
+    const checkoutSnapshot =
+      await transaction.get(checkoutRef);
+
+    if (!checkoutSnapshot.exists) {
+      throw new Error("Trusted checkout record not found.");
+    }
+
+    const checkout = checkoutSnapshot.data();
+
+    if (
+      !checkout ||
+      checkout.stripeSessionId !== session.id ||
+      checkout.productId !== productId ||
+      checkout.productType !== "digital" ||
+      checkout.email !== email ||
+      checkout.expectedAmount !== amountPaid ||
+      checkout.currency !== currency ||
+      checkout.livemode !== event.livemode ||
+      (checkout.userId ?? null) !==
+        (session.client_reference_id ?? null)
+    ) {
+      throw new Error("Checkout verification mismatch.");
+    }
+
+    // Block refunded or disputed payments before
+    // attempting to create an order.
+    if (
+      charge.refunded ||
+      charge.amount_refunded > 0 ||
+      charge.disputed
+    ) {
+      const reason =
+        charge.refunded || charge.amount_refunded > 0
+          ? "refunded"
+          : "disputed";
+
+      await blockPaymentAccess(transaction, {
+        paymentIntentId,
+        reason,
+        eventId: event.id,
+        livemode: event.livemode,
+      });
+
+      transaction.update(checkoutRef, {
+        status: "blocked",
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+
+      recordProcessedWebhookEvent(transaction, {
+        eventId: event.id,
+        type: event.type,
+        livemode: event.livemode,
+        stripeCreatedAt: event.created,
+      });
+
+      return;
+    }
+
+    const created = await createVerifiedOrder(
+      transaction,
+      {
+        email,
+        productId,
+        stripeSessionId: session.id,
+        paymentIntentId,
+        amountPaid,
+        currency,
+        livemode: event.livemode,
+        userId: checkout.userId ?? null,
+      }
+    );
+
+    if (created) {
+      transaction.update(checkoutRef, {
+        status: "paid",
+        paymentIntentId,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+
+      // Queue the purchase notification.
+      // Email delivery will be handled separately.
+      const emailRef = adminDb
+        .collection("email_queue")
+        .doc(`purchase_${session.id}`);
+
+      transaction.create(emailRef, {
+        type: "purchase_confirmation",
+        email,
+        productId,
+        productTitle: checkout.productTitle,
+        stripeSessionId: session.id,
+        livemode: event.livemode,
+        status: "pending",
+        attempts: 0,
+        createdAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+    }
+
+    recordProcessedWebhookEvent(transaction, {
+      eventId: event.id,
+      type: event.type,
+      livemode: event.livemode,
+      stripeCreatedAt: event.created,
+    });
+  });
+}
+
+// ------------------
+// PROCESS REFUNDS AND DISPUTES
+// ------------------
+
+async function processBlockedPayment(
+  event: Stripe.Event,
+  paymentIntentId: string,
+  reason: "refunded" | "disputed"
+): Promise<void> {
+  await adminDb.runTransaction(async (transaction) => {
+    const alreadyProcessed =
+      await hasProcessedWebhookEvent(
+        transaction,
+        event.id
+      );
+
+    if (alreadyProcessed) {
+      return;
+    }
+
+    await blockPaymentAccess(transaction, {
+      paymentIntentId,
+      reason,
+      eventId: event.id,
+      livemode: event.livemode,
+    });
+
+    recordProcessedWebhookEvent(transaction, {
+      eventId: event.id,
+      type: event.type,
+      livemode: event.livemode,
+      stripeCreatedAt: event.created,
+    });
+  });
 }

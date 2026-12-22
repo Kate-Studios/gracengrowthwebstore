@@ -1,12 +1,14 @@
 // ============================================
 // types/index.ts
-// Central type definitions for the entire app
+// Central type definitions for GraceNGrowth
 // ============================================
 
 // ------------------
 // PRODUCT
 // ------------------
+
 export type ProductStatus = "draft" | "active";
+
 export type ProductType = "digital" | "physical";
 
 export interface Product {
@@ -14,21 +16,31 @@ export interface Product {
   slug: string;
   title: string;
   description: string;
-  price: number;          // in cents (e.g. 1900 = $19.00)
-  filePath?: string;      // only for digital products
-  fileSize?: string;      // e.g. "2.4 MB"
-  version?: string;       // e.g. "1.2"
+
+  // Price in cents
+  price: number;
+
+  // Digital product information
+  filePath?: string;
+  fileSize?: string;
+  version?: string;
+
+  // Product classification
   type: ProductType;
   status: ProductStatus;
+
+  // Retained for compatibility with existing pages
   active: boolean;
+
   updatedAt: string;
-  image?: string;         // product thumbnail URL
-  featured?: boolean;     // show on homepage
+  image?: string;
+  featured?: boolean;
 }
 
 // ------------------
 // USER
 // ------------------
+
 export interface User {
   id: string;
   email: string;
@@ -39,6 +51,7 @@ export interface User {
 // ------------------
 // ORDER
 // ------------------
+
 export type OrderStatus =
   | "pending"
   | "paid"
@@ -48,44 +61,82 @@ export type OrderStatus =
 
 export interface Order {
   id: string;
-  userId?: string;          // null for guest purchases
+
+  // Firebase account owner
+  // Null or absent for guest purchases
+  userId?: string | null;
+
+  // Normalized customer email
   email: string;
+
+  // Purchased product
   productId: string;
+
+  // Stripe payment identifiers
   stripeSessionId: string;
   paymentIntentId: string;
-  amountPaid: number;       // in cents
+
+  // Payment information
+  amountPaid: number;
+  currency?: string;
   status: OrderStatus;
+
+  // Payment verification information
+  paymentVerified?: boolean;
+  verifiedAt?: string;
+
+  // Order lifecycle timestamps
   createdAt: string;
+  updatedAt?: string;
+  refundedAt?: string;
+  disputedAt?: string;
+  accessRevokedAt?: string;
+
+  // Guest purchase linking
+  linkedAt?: string;
 }
 
 // ------------------
 // WEBHOOK EVENT LOG
-// Prevents duplicate webhook processing
 // ------------------
+
 export interface WebhookEvent {
   id: string;
-  eventId: string;          // Stripe event ID (used for deduplication)
-  type: string;             // e.g. "checkout.session.completed"
+
+  // Unique Stripe event identifier
+  eventId: string;
+
+  type: string;
   processed: boolean;
+
   createdAt: string;
+  processedAt?: string;
 }
 
 // ------------------
 // DOWNLOAD LOG
-// Tracks every download attempt
 // ------------------
+
 export interface DownloadLog {
   id: string;
+
+  // Verified Firebase account
+  userId?: string;
+
   email: string;
   productId: string;
   timestamp: string;
+
   ipAddress?: string;
   success: boolean;
+
+  reason?: string;
 }
 
 // ------------------
 // API RESPONSES
 // ------------------
+
 export interface ApiError {
   error: string;
   status: number;
@@ -101,8 +152,9 @@ export interface DownloadResponse {
 }
 
 // ------------------
-// CART (for future use)
+// CART
 // ------------------
+
 export interface CartItem {
   productId: string;
   quantity: number;
