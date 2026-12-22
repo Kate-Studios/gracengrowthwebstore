@@ -1,33 +1,58 @@
+// ============================================
 // app/(api)/checkout/route.ts
-// Creates a Stripe Checkout session when the user clicks "Buy".
-// The frontend receives a URL and redirects the user to Stripe's hosted page.
-// We NEVER handle card details ourselves — Stripe does that.
+// Creates a Stripe Checkout session
+// Frontend sends productId + email here
+// Returns a Stripe-hosted checkout URL
+// ============================================
 
 import { NextResponse } from "next/server";
 import { stripe } from "@/lib/stripe";
-import { products } from "@/data/products";
+import { getProductById } from "@/data/products";
+import { checkoutRatelimit } from "@/lib/upstash";
+import { headers } from "next/headers";
 
 export async function POST(req: Request) {
   try {
+    // Rate limiting — uses IP address as identifier
+    const headersList = await headers();
+    const ip =
+      headersList.get("x-forwarded-for") ??
+      headersList.get("x-real-ip") ??
+      "unknown";
+
+    const { success } = await checkoutRatelimit.limit(ip);
+
+    if (!success) {
+      return NextResponse.json(
+        { error: "Too many requests. Please try again later." },
+        { status: 429 }
+      );
+    }
+
     const { productId, email } = await req.json();
 
-    // Validate the product exists and is active
-    const product = products.find(
-      (p) => p.id === productId && p.status === "active"
-    );
-
-    if (!product) {
+    // Validate inputs
+    if (!productId || !email) {
       return NextResponse.json(
-        { error: "Product not found or unavailable" },
+        { error: "Product ID and email are required" },
         { status: 400 }
       );
     }
 
-    // Create the Stripe Checkout session
+    // Validate product exists and is active
+    const product = getProductById(productId);
+    if (!product) {
+      return NextResponse.json(
+        { error: "Product not found" },
+        { status: 404 }
+      );
+    }
+
+    // Create Stripe Checkout session
     const session = await stripe.checkout.sessions.create({
       payment_method_types: ["card"],
       mode: "payment",
-      customer_email: email || undefined, // pre-fill email if provided
+      customer_email: email,
       line_items: [
         {
           price_data: {
@@ -35,25 +60,19 @@ export async function POST(req: Request) {
             product_data: {
               name: product.title,
               description: product.description,
+              ...(product.image && { images: [product.image] }),
             },
-            unit_amount: product.price, // in cents
+            unit_amount: product.price,
           },
           quantity: 1,
         },
       ],
-      // After payment, Stripe redirects here
-      // {CHECKOUT_SESSION_ID} is automatically replaced by Stripe
-      success_url: `${process.env.NEXT_PUBLIC_URL}/success?session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url: `${process.env.NEXT_PUBLIC_URL}/products/${product.slug}`,
-
-      // metadata travels with the session through the webhook
-      // This is how the webhook knows which product was purchased
+      // Pass productId through so webhook knows what was purchased
       metadata: {
         productId: product.id,
       },
-
-      // Allow customers to enter their email if not pre-filled
-      billing_address_collection: "auto",
+      success_url: `${process.env.NEXT_PUBLIC_URL}/success?session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${process.env.NEXT_PUBLIC_URL}/products/${product.slug}`,
     });
 
     return NextResponse.json({ url: session.url });

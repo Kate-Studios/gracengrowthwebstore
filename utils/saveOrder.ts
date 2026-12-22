@@ -1,39 +1,37 @@
+// ============================================
 // utils/saveOrder.ts
-// Saves a confirmed order to Firestore after Stripe webhook fires.
-// Uses Firebase Admin SDK — server only, never runs in the browser.
+// Saves a verified order to Firestore
+// Called only from the webhook handler
+// Never called from the frontend
+// ============================================
 
 import { adminDb } from "@/lib/firebase-admin";
+import { Order, OrderStatus } from "@/types";
 import { FieldValue } from "firebase-admin/firestore";
 
-interface SaveOrderParams {
+interface SaveOrderInput {
   email: string;
   productId: string;
-  sessionId: string;
-  userId?: string; // only present if user has an account
+  stripeSessionId: string;
+  paymentIntentId: string;
+  amountPaid: number;
+  userId?: string;
 }
 
-export async function saveOrder(data: SaveOrderParams): Promise<void> {
-  // Check if this session ID was already saved (prevents duplicate orders
-  // if Stripe retries the webhook — this WILL happen in production)
-  const existing = await adminDb
-    .collection("orders")
-    .where("stripeSessionId", "==", data.sessionId)
-    .limit(1)
-    .get();
-
-  if (!existing.empty) {
-    console.log("Order already saved for session:", data.sessionId);
-    return; // idempotent — safe to call multiple times
-  }
+export async function saveOrder(data: SaveOrderInput): Promise<void> {
+  const order: Omit<Order, "id"> = {
+    email: data.email,
+    productId: data.productId,
+    stripeSessionId: data.stripeSessionId,
+    paymentIntentId: data.paymentIntentId,
+    amountPaid: data.amountPaid,
+    status: "paid" as OrderStatus,
+    createdAt: new Date().toISOString(),
+    ...(data.userId && { userId: data.userId }),
+  };
 
   await adminDb.collection("orders").add({
-    email: data.email.toLowerCase(), // normalize so "User@email.com" matches "user@email.com"
-    productId: data.productId,
-    stripeSessionId: data.sessionId,
-    status: "paid",
-    userId: data.userId ?? null,
+    ...order,
     createdAt: FieldValue.serverTimestamp(),
   });
-
-  console.log("Order saved for:", data.email, data.productId);
 }

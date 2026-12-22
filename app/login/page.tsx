@@ -1,215 +1,324 @@
 "use client";
 
-// app/login/page.tsx
-// Grace N Growth — Login / Sign Up page
-// Fixed: import path changed from "../lib/firebase" to "@/lib/firebase"
-// Styled to match the premium cream aesthetic of the store.
+import { useEffect, useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
+import { useAuth } from "@/lib/auth-context";
+import { Button } from "@/components/ui/Button";
 
-import { useState } from "react";
-import { auth, googleProvider } from "@/lib/firebase";
-import {
-  createUserWithEmailAndPassword,
-  signInWithEmailAndPassword,
-  signInWithPopup,
-  signOut,
-} from "firebase/auth";
-import Link from "next/link";
-
-type Mode = "login" | "signup";
+type Tab = "signin" | "signup" | "reset";
 
 export default function LoginPage() {
-  const [mode, setMode] = useState<Mode>("login");
+  const router = useRouter();
+
+  const {
+    user,
+    loading,
+    emailVerified,
+    signIn,
+    signUp,
+    resetPassword,
+  } = useAuth();
+
+  const [tab, setTab] = useState<Tab>("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [message, setMessage] = useState<{ text: string; type: "success" | "error" } | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
 
-  const handleSignUp = async () => {
-    setLoading(true);
-    setMessage(null);
+  useEffect(() => {
+    if (loading || busy || !user) return;
+
+    router.replace(
+      emailVerified ? "/dashboard" : "/verify-email"
+    );
+  }, [user, loading, busy, emailVerified, router]);
+
+  function changeTab(nextTab: Tab) {
+    setTab(nextTab);
+    setError("");
+    setMessage("");
+    setPassword("");
+  }
+
+  function getFriendlyError(err: unknown): string {
+    const code =
+      typeof err === "object" &&
+      err !== null &&
+      "code" in err
+        ? String(err.code)
+        : "";
+
+    const messages: Record<string, string> = {
+      "auth/invalid-email":
+        "Please enter a valid email address.",
+
+      "auth/invalid-credential":
+        "Invalid email or password.",
+
+      "auth/user-not-found":
+        "Invalid email or password.",
+
+      "auth/wrong-password":
+        "Invalid email or password.",
+
+      "auth/email-already-in-use":
+        "Unable to create an account. Try signing in or resetting your password.",
+
+      "auth/weak-password":
+        "Please choose a stronger password.",
+
+      "auth/password-does-not-meet-requirements":
+        "Your password does not meet the security requirements.",
+
+      "auth/too-many-requests":
+        "Too many attempts. Please try again later.",
+
+      "auth/network-request-failed":
+        "Connection failed. Please check your internet connection.",
+
+      "auth/user-disabled":
+        "Unable to sign in. Please contact support.",
+    };
+
+    return (
+      messages[code] ??
+      "Something went wrong. Please try again."
+    );
+  }
+
+  async function handleSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+
+    if (busy) return;
+
+    setBusy(true);
+    setError("");
+    setMessage("");
+
+    const normalizedEmail = email.trim().toLowerCase();
+
     try {
-      const result = await createUserWithEmailAndPassword(auth, email, password);
-      setMessage({ text: `Welcome! Account created for ${result.user.email}`, type: "success" });
-    } catch (error: any) {
-      setMessage({ text: error.message, type: "error" });
-    } finally {
-      setLoading(false);
-    }
-  };
+      if (tab === "signin") {
+        await signIn(normalizedEmail, password);
+      }
 
-  const handleLogin = async () => {
-    setLoading(true);
-    setMessage(null);
-    try {
-      const result = await signInWithEmailAndPassword(auth, email, password);
-      setMessage({ text: `Welcome back, ${result.user.email}`, type: "success" });
-    } catch (error: any) {
-      setMessage({ text: error.message, type: "error" });
-    } finally {
-      setLoading(false);
-    }
-  };
+      if (tab === "signup") {
+        await signUp(normalizedEmail, password);
+        router.replace("/verify-email");
+      }
 
-  const handleGoogleLogin = async () => {
-    setLoading(true);
-    setMessage(null);
-    try {
-      const result = await signInWithPopup(auth, googleProvider);
-      setMessage({ text: `Signed in as ${result.user.email}`, type: "success" });
-    } catch (error: any) {
-      setMessage({ text: error.message, type: "error" });
-    } finally {
-      setLoading(false);
-    }
-  };
+      if (tab === "reset") {
+        try {
+          await resetPassword(normalizedEmail);
+        } catch (err) {
+          const code =
+            typeof err === "object" &&
+            err !== null &&
+            "code" in err
+              ? String(err.code)
+              : "";
 
-  const handleLogout = async () => {
-    setLoading(true);
-    setMessage(null);
-    try {
-      await signOut(auth);
-      setMessage({ text: "You've been signed out.", type: "success" });
-    } catch (error: any) {
-      setMessage({ text: error.message, type: "error" });
-    } finally {
-      setLoading(false);
-    }
-  };
+          if (code !== "auth/user-not-found") {
+            throw err;
+          }
+        }
 
-  const handleSubmit = mode === "login" ? handleLogin : handleSignUp;
+        setMessage(
+          "If an account exists with that email address, a password reset link will be sent."
+        );
+      }
+    } catch (err) {
+      setError(getFriendlyError(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (loading || user) {
+    return (
+      <main className="flex min-h-[60vh] items-center justify-center bg-cream-100">
+        <p className="text-sm text-stone-700">
+          Checking your account...
+        </p>
+      </main>
+    );
+  }
 
   return (
-    <div
-      className="min-h-screen bg-[#F7F4EF] flex items-center justify-center px-4"
-      style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
-    >
-      <style>{`@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap');`}</style>
+    <main className="flex min-h-[75vh] items-center justify-center bg-cream-100 px-4 py-16">
+      <div className="w-full max-w-md">
+        <div className="card-premium p-8">
 
-      <div className="w-full max-w-sm">
-        {/* Logo */}
-        <div className="text-center mb-8">
-          <Link href="/" className="inline-flex flex-col items-center gap-1">
-            <div className="w-12 h-12 rounded-full bg-[#EDE9E1] border border-[#D8D6D0] flex items-center justify-center text-xl shadow-sm">
-              ✦
-            </div>
-            <span className="text-sm font-semibold text-[#2C2B28] tracking-tight">Grace N Growth</span>
-            <span className="text-[10px] font-light text-[#8C8A84] tracking-widest uppercase">Faith-based resources</span>
-          </Link>
-        </div>
+          {/* Page heading */}
+          <div className="mb-7 text-center">
+            <h1 className="text-2xl font-semibold tracking-tight text-stone-900">
+              {tab === "signin" && "Welcome back"}
+              {tab === "signup" && "Create your account"}
+              {tab === "reset" && "Reset your password"}
+            </h1>
 
-        {/* Card */}
-        <div className="bg-white border border-[#D8D6D0] rounded-2xl shadow-[0_2px_16px_rgba(44,43,40,0.07)] overflow-hidden">
+            <p className="mt-2 text-sm text-stone-700">
+              {tab === "signin" &&
+                "Sign in to access your purchased resources."}
 
-          {/* Mode tabs */}
-          <div className="grid grid-cols-2 border-b border-[#D8D6D0]">
-            {(["login", "signup"] as Mode[]).map((m) => (
-              <button
-                key={m}
-                onClick={() => { setMode(m); setMessage(null); }}
-                className={`py-3.5 text-xs font-semibold tracking-wide uppercase transition-colors ${
-                  mode === m
-                    ? "bg-[#F7F4EF] text-[#2C2B28] border-b-2 border-[#2C2B28]"
-                    : "bg-white text-[#8C8A84] hover:text-[#5A5955]"
-                }`}
-              >
-                {m === "login" ? "Log In" : "Sign Up"}
-              </button>
-            ))}
+              {tab === "signup" &&
+                "Create an account to manage your purchases."}
+
+              {tab === "reset" &&
+                "Enter your email to recover your account."}
+            </p>
           </div>
 
-          <div className="p-7">
-            <h1 className="text-xl font-bold text-[#2C2B28] tracking-tight mb-1">
-              {mode === "login" ? "Welcome back" : "Create your account"}
-            </h1>
-            <p className="text-xs font-light text-[#8C8A84] mb-6">
-              {mode === "login"
-                ? "Sign in to access your downloads and orders."
-                : "Create an account to manage your purchases."}
-            </p>
+          {/* Sign-in and registration tabs */}
+          {tab !== "reset" && (
+            <div className="mb-6 flex rounded-xl border border-stone-300 bg-stone-200 p-1">
+              {(["signin", "signup"] as const).map((item) => (
+                <button
+                  key={item}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => changeTab(item)}
+                  className={`flex-1 rounded-lg py-2 text-sm font-medium transition-all ${
+                    tab === item
+                      ? "bg-cream-100 text-stone-900 shadow-soft"
+                      : "text-stone-700 hover:text-stone-900"
+                  }`}
+                >
+                  {item === "signin" ? "Sign in" : "Sign up"}
+                </button>
+              ))}
+            </div>
+          )}
 
-            {/* Fields */}
-            <div className="flex flex-col gap-3 mb-4">
+          {/* Authentication form */}
+          <form
+            onSubmit={handleSubmit}
+            className="flex flex-col gap-4"
+          >
+            <div>
+              <label
+                htmlFor="email"
+                className="mb-1.5 block text-xs font-medium text-stone-900"
+              >
+                Email address
+              </label>
+
               <input
+                id="email"
                 type="email"
-                placeholder="Email address"
+                required
+                autoComplete="email"
+                maxLength={254}
+                disabled={busy}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && handleSubmit()}
-                className="w-full bg-[#F7F4EF] border border-[#D8D6D0] rounded-xl px-4 py-3 text-sm font-light text-[#2C2B28] placeholder-[#B0AEA8] focus:outline-none focus:border-[#7BA7BC] focus:shadow-[0_0_0_3px_rgba(123,167,188,0.12)] transition-all"
-              />
-              <input
-                type="password"
-                placeholder="Password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && handleSubmit()}
-                className="w-full bg-[#F7F4EF] border border-[#D8D6D0] rounded-xl px-4 py-3 text-sm font-light text-[#2C2B28] placeholder-[#B0AEA8] focus:outline-none focus:border-[#7BA7BC] focus:shadow-[0_0_0_3px_rgba(123,167,188,0.12)] transition-all"
+                placeholder="you@example.com"
+                className="input-premium w-full"
               />
             </div>
 
-            {/* Primary action */}
-            <button
-              onClick={handleSubmit}
-              disabled={loading || !email || !password}
-              className="w-full bg-[#2C2B28] text-[#F7F4EF] text-sm font-semibold py-3 rounded-xl transition-all duration-200 mb-4 disabled:opacity-50 disabled:cursor-not-allowed shadow-[0_0_0_1px_rgba(44,43,40,0.1),0_0_16px_rgba(123,167,188,0.15)] hover:shadow-[0_0_0_1px_rgba(44,43,40,0.15),0_0_20px_rgba(123,167,188,0.25),0_4px_12px_rgba(44,43,40,0.18)] hover:-translate-y-px"
-            >
-              {loading ? "Please wait…" : mode === "login" ? "Log In" : "Create Account"}
-            </button>
+            {tab !== "reset" && (
+              <div>
+                <label
+                  htmlFor="password"
+                  className="mb-1.5 block text-xs font-medium text-stone-900"
+                >
+                  Password
+                </label>
 
-            {/* Divider */}
-            <div className="flex items-center gap-3 mb-4">
-              <div className="flex-1 h-px bg-[#EDE9E1]" />
-              <span className="text-xs font-light text-[#B0AEA8]">or</span>
-              <div className="flex-1 h-px bg-[#EDE9E1]" />
-            </div>
+                <input
+                  id="password"
+                  type="password"
+                  required
+                  autoComplete={
+                    tab === "signup"
+                      ? "new-password"
+                      : "current-password"
+                  }
+                  minLength={tab === "signup" ? 12 : undefined}
+                  disabled={busy}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Enter your password"
+                  className="input-premium w-full"
+                />
 
-            {/* Google */}
-            <button
-              onClick={handleGoogleLogin}
-              disabled={loading}
-              className="w-full bg-[#F7F4EF] border border-[#D8D6D0] text-[#2C2B28] text-sm font-medium py-3 rounded-xl flex items-center justify-center gap-2.5 hover:bg-[#EDE9E1] hover:border-[#B0AEA8] transition-all duration-200 disabled:opacity-50 mb-6"
-            >
-              {/* Google "G" icon */}
-              <svg className="w-4 h-4" viewBox="0 0 24 24">
-                <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/>
-                <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/>
-                <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05"/>
-                <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/>
-              </svg>
-              Continue with Google
-            </button>
+                {tab === "signup" && (
+                  <p className="mt-2 text-xs text-stone-600">
+                    Use at least 12 characters.
+                  </p>
+                )}
+              </div>
+            )}
 
-            {/* Sign out */}
-            <button
-              onClick={handleLogout}
-              disabled={loading}
-              className="w-full text-xs font-light text-[#B0AEA8] hover:text-[#5A5955] transition-colors py-1 disabled:opacity-50"
+            {/* Error message */}
+            {error && (
+              <div
+                role="alert"
+                className="rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700"
+              >
+                {error}
+              </div>
+            )}
+
+            {/* Success message */}
+            {message && (
+              <div
+                role="status"
+                className="rounded-xl border border-green-300 bg-green-50 px-4 py-3 text-sm text-green-800"
+              >
+                {message}
+              </div>
+            )}
+
+            <Button
+              type="submit"
+              fullWidth
+              size="lg"
+              loading={busy}
+              disabled={busy}
+              className="mt-1"
             >
-              Sign out of current account
-            </button>
+              {tab === "signin" && "Sign in"}
+              {tab === "signup" && "Create account"}
+              {tab === "reset" && "Send reset link"}
+            </Button>
+
+            {tab === "signin" && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => changeTab("reset")}
+                className="text-center text-xs text-stone-700 underline hover:text-stone-900"
+              >
+                Forgot your password?
+              </button>
+            )}
+
+            {tab === "reset" && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => changeTab("signin")}
+                className="text-center text-xs text-stone-700 underline hover:text-stone-900"
+              >
+                Back to sign in
+              </button>
+            )}
+          </form>
+
+          {/* Guest purchase information */}
+          <div className="mt-6 rounded-xl border border-stone-300 bg-stone-200 px-4 py-3 text-xs leading-relaxed text-stone-700">
+            <span className="font-semibold text-stone-900">
+              Purchased as a guest?
+            </span>{" "}
+            Use the same email address you used at checkout
+            when creating your account.
           </div>
+
         </div>
-
-        {/* Feedback message */}
-        {message && (
-          <div
-            className={`mt-4 px-4 py-3 rounded-xl text-sm font-light text-center border ${
-              message.type === "success"
-                ? "bg-[#EBF3EE] border-[#C2D9CB] text-[#4A7A5C]"
-                : "bg-[#FEF2F2] border-[#FECACA] text-[#991B1B]"
-            }`}
-          >
-            {message.text}
-          </div>
-        )}
-
-        {/* Back to store */}
-        <p className="text-center text-xs font-light text-[#8C8A84] mt-6">
-          <Link href="/" className="hover:text-[#2C2B28] transition-colors underline underline-offset-2">
-            ← Back to store
-          </Link>
-        </p>
       </div>
-    </div>
+    </main>
   );
 }

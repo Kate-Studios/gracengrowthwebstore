@@ -3,74 +3,14 @@
 import { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
+import { Product } from "@/types";
+import { getFeaturedProducts } from "@/data/products";
 
 // app/(public)/page.tsx
 // Grace N Growth — Homepage
 // Tailwind version using theme tokens + reusable component classes
 
-interface Product {
-  id: string;
-  slug: string;
-  title: string;
-  subtitle: string;
-  description: string;
-  price: number;
-  category: string;
-  image: string;
-  features: string[];
-}
-
-const products: Product[] = [
-  {
-    id: "reverence-in-church",
-    slug: "reverence-in-church",
-    title: "Reverence in Church",
-    subtitle: "Circle the Action Worksheet",
-    description:
-      "An engaging activity that helps children identify respectful church behaviors. Clear, printable, and perfect for any class size.",
-    price: 300,
-    category: "Sunday School",
-    image: "/reverence-in-church.png",
-    features: [
-      "Printable PDF, letter-size",
-      "Best for ages 4–10",
-      "Instant download",
-    ],
-  },
-  {
-    id: "scripture-memory-cards",
-    slug: "scripture-memory-cards",
-    title: "Scripture Memory Cards",
-    subtitle: "66 Verses for Memorization",
-    description:
-      "One carefully chosen verse from every book of the Bible. Print once, laminate, and use for years of scripture memory work.",
-    price: 500,
-    category: "Sunday School",
-    image: "/scripture-memory-cards.png",
-    features: [
-      "66 cards — full Bible coverage",
-      "KJV translation",
-      "Designed for laminating",
-    ],
-  },
-  {
-    id: "thy-word-is-a-lamp",
-    slug: "thy-word-is-a-lamp",
-    title: "Thy Word Is a Lamp",
-    subtitle: "Psalms 119:105 Sunday School Craft",
-    description:
-      "A hands-on lantern craft based on Psalm 119:105. Kids color and assemble lanterns labeled with books of the Bible.",
-    price: 400,
-    category: "Craft Activity",
-    image: "/thy-word-is-a-lamp.png",
-    features: [
-      "Lantern coloring templates",
-      "Books of the Bible labels",
-      "All ages, easy to prep",
-    ],
-  },
-];
-
+// ─── Email Form ───────────────────────────────────────────────────────────────
 function EmailForm({
   dark = false,
   placeholder = "Your email address",
@@ -165,42 +105,56 @@ function EmailForm({
   );
 }
 
+// ─── Product Card ─────────────────────────────────────────────────────────────
+// Uses our shared Product type from types/index.ts
+// Derives display features from product fields — no hardcoded features array
 function ProductCard({ product }: { product: Product }) {
   const dollars = (product.price / 100).toFixed(2).replace(".00", "");
+
+  const features = [
+    product.type === "digital" ? "Printable PDF, letter-size" : "Physical product",
+    product.fileSize ? `File size: ${product.fileSize}` : "Instant download",
+    `Version ${product.version ?? "1.0"}`,
+  ];
 
   return (
     <Link
       href={`/products/${product.slug}`}
       className="group card-premium card-premium-hover flex flex-col overflow-hidden"
     >
+      {/* Product image */}
       <div className="relative aspect-square overflow-hidden bg-stone-200">
-        <Image
-          src={product.image}
-          alt={product.title}
-          fill
-          className="object-cover transition-transform duration-500 group-hover:scale-[1.03]"
-        />
+        {product.image ? (
+          <Image
+            src={product.image}
+            alt={product.title}
+            fill
+            className="object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+          />
+        ) : (
+          <div className="flex h-full w-full items-center justify-center text-5xl">
+            📄
+          </div>
+        )}
 
         <div className="badge-soft-green absolute left-3 top-3">
-          {product.category}
+          {product.type === "digital" ? "Digital" : "Physical"}
         </div>
       </div>
 
+      {/* Product info */}
       <div className="flex flex-1 flex-col p-6">
         <h3 className="mb-1 text-[15px] font-semibold leading-snug tracking-tight text-stone-900 transition-colors group-hover:text-blue-500">
           {product.title}
         </h3>
 
-        <p className="mb-3 text-xs font-light italic text-stone-700">
-          {product.subtitle}
-        </p>
-
         <p className="mb-4 flex-1 text-[13px] font-light leading-relaxed text-stone-800">
           {product.description}
         </p>
 
+        {/* Features derived from product data */}
         <ul className="mb-5 flex flex-col gap-2">
-          {product.features.map((feature) => (
+          {features.map((feature) => (
             <li key={feature} className="flex items-center gap-2.5 text-xs text-stone-800">
               <div className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-green-300 bg-green-100">
                 <svg className="h-2 w-2" viewBox="0 0 10 10" fill="none">
@@ -220,7 +174,9 @@ function ProductCard({ product }: { product: Product }) {
 
         <div className="flex items-center justify-between border-t border-stone-300 pt-4">
           <div>
-            <div className="text-xl font-bold tracking-tight text-stone-900">${dollars}</div>
+            <div className="text-xl font-bold tracking-tight text-stone-900">
+              ${dollars}
+            </div>
             <div className="mt-0.5 text-[10px] font-light text-stone-700">
               instant download
             </div>
@@ -233,10 +189,71 @@ function ProductCard({ product }: { product: Product }) {
   );
 }
 
+// ─── Hero Grid ────────────────────────────────────────────────────────────────
+// Pulls first 3 featured products for the hero image grid
+// Gracefully handles fewer than 3 products
+function HeroGrid({ products }: { products: Product[] }) {
+  const [main, second, third] = products;
+
+  return (
+    <div className="grid grid-cols-2 gap-3">
+      {main && (
+        <div className="card-premium relative col-span-2 aspect-video overflow-hidden">
+          {main.image ? (
+            <Image src={main.image} alt={main.title} fill className="object-cover" />
+          ) : (
+            <div className="flex h-full w-full items-center justify-center bg-stone-200 text-5xl">
+              📄
+            </div>
+          )}
+          <div className="absolute bottom-3 left-3 rounded-full border border-stone-300 bg-cream-100/90 px-3 py-1 text-xs font-medium text-stone-800 backdrop-blur-sm">
+            {main.title}
+          </div>
+        </div>
+      )}
+
+      {second && (
+        <div className="card-premium relative aspect-square overflow-hidden rounded-2xl">
+          {second.image ? (
+            <Image src={second.image} alt={second.title} fill className="object-cover" />
+          ) : (
+            <div className="flex h-full w-full items-center justify-center bg-stone-200 text-4xl">
+              📄
+            </div>
+          )}
+          <div className="absolute bottom-2 left-2 rounded-full border border-stone-300 bg-cream-100/90 px-2.5 py-1 text-[10px] font-medium text-stone-800 backdrop-blur-sm">
+            {second.title}
+          </div>
+        </div>
+      )}
+
+      {third && (
+        <div className="card-premium relative aspect-square overflow-hidden rounded-2xl">
+          {third.image ? (
+            <Image src={third.image} alt={third.title} fill className="object-cover" />
+          ) : (
+            <div className="flex h-full w-full items-center justify-center bg-stone-200 text-4xl">
+              📄
+            </div>
+          )}
+          <div className="absolute bottom-2 left-2 rounded-full border border-stone-300 bg-cream-100/90 px-2.5 py-1 text-[10px] font-medium text-stone-800 backdrop-blur-sm">
+            {third.title}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── Page ─────────────────────────────────────────────────────────────────────
 export default function HomePage() {
+  // Pulls from data/products.ts — set featured: true on any product to show it here
+  const featuredProducts = getFeaturedProducts();
+
   return (
     <div className="min-h-screen bg-cream-100">
-      {/* NAV */}
+
+      {/* ── NAV ── */}
       <header className="sticky top-0 z-50 border-b border-stone-300 bg-cream-100/90 backdrop-blur-md">
         <nav className="container-site flex h-16 items-center justify-between">
           <Link href="/" className="flex items-center gap-2.5">
@@ -281,7 +298,7 @@ export default function HomePage() {
         </nav>
       </header>
 
-      {/* HERO */}
+      {/* ── HERO ── */}
       <section className="container-site grid grid-cols-1 items-center gap-16 pt-20 pb-24 lg:grid-cols-2">
         <div>
           <div className="badge-soft-blue mb-7">
@@ -296,14 +313,15 @@ export default function HomePage() {
           </h1>
 
           <p className="body-copy mb-9 max-w-md">
-            Printable worksheets, scripture cards, and crafts for teachers and homeschool moms who want every Bible lesson to be meaningful — without hours of prep.
+            Printable worksheets, scripture cards, and crafts for teachers and
+            homeschool moms who want every Bible lesson to be meaningful —
+            without hours of prep.
           </p>
 
           <div className="mb-10 flex flex-wrap gap-3">
             <Link href="/products" className="btn-primary px-7 py-3.5">
               Browse All Resources
             </Link>
-
             <Link href="#free-resource" className="btn-secondary">
               Get something free →
             </Link>
@@ -321,53 +339,20 @@ export default function HomePage() {
                   <div className="text-xl font-bold tracking-tight text-stone-900">
                     {stat}
                   </div>
-                  <div className="mt-0.5 text-xs font-light text-stone-700">{label}</div>
+                  <div className="mt-0.5 text-xs font-light text-stone-700">
+                    {label}
+                  </div>
                 </div>
               </div>
             ))}
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
-          <div className="card-premium relative col-span-2 aspect-video overflow-hidden">
-            <Image
-              src="/reverence-in-church.png"
-              alt="Reverence in Church worksheet"
-              fill
-              className="object-cover"
-            />
-            <div className="absolute bottom-3 left-3 rounded-full border border-stone-300 bg-cream-100/90 px-3 py-1 text-xs font-medium text-stone-800 backdrop-blur-sm">
-              Reverence in Church
-            </div>
-          </div>
-
-          <div className="card-premium relative aspect-square overflow-hidden rounded-2xl">
-            <Image
-              src="/scripture-memory-cards.png"
-              alt="Scripture Memory Cards"
-              fill
-              className="object-cover"
-            />
-            <div className="absolute bottom-2 left-2 rounded-full border border-stone-300 bg-cream-100/90 px-2.5 py-1 text-[10px] font-medium text-stone-800 backdrop-blur-sm">
-              Scripture Cards
-            </div>
-          </div>
-
-          <div className="card-premium relative aspect-square overflow-hidden rounded-2xl">
-            <Image
-              src="/thy-word-is-a-lamp.png"
-              alt="Lamp Craft"
-              fill
-              className="object-cover"
-            />
-            <div className="absolute bottom-2 left-2 rounded-full border border-stone-300 bg-cream-100/90 px-2.5 py-1 text-[10px] font-medium text-stone-800 backdrop-blur-sm">
-              Lamp Craft
-            </div>
-          </div>
-        </div>
+        {/* Hero grid — powered by real featured products */}
+        <HeroGrid products={featuredProducts} />
       </section>
 
-      {/* TRUST STRIP */}
+      {/* ── TRUST STRIP ── */}
       <div className="border-y border-stone-300 bg-stone-200 py-5">
         <div className="container-site flex flex-wrap items-center justify-between gap-6">
           {[
@@ -390,7 +375,7 @@ export default function HomePage() {
         </div>
       </div>
 
-      {/* LEAD MAGNET */}
+      {/* ── LEAD MAGNET ── */}
       <section id="free-resource" className="container-site py-20">
         <div className="relative grid grid-cols-1 items-center gap-12 overflow-hidden rounded-3xl border border-blue-300 bg-blue-100 p-12 md:grid-cols-[auto_1fr]">
           <div className="pointer-events-none absolute right-0 top-0 h-64 w-64 bg-hero-glow" />
@@ -409,14 +394,19 @@ export default function HomePage() {
             </div>
 
             <h2 className="mb-3 text-3xl font-semibold tracking-tight text-stone-900">
-              Your free <em className="font-light italic">Lesson Starter Kit</em>
+              Your free{" "}
+              <em className="font-light italic">Lesson Starter Kit</em>
             </h2>
 
             <p className="mb-6 max-w-lg text-sm font-light leading-relaxed text-stone-800">
-              5 ready-to-use Sunday school lesson outlines, a classroom schedule template, and a list of the 20 most-asked Bible questions from kids — all free, delivered to your inbox.
+              5 ready-to-use Sunday school lesson outlines, a classroom schedule
+              template, and a list of the 20 most-asked Bible questions from
+              kids — all free, delivered to your inbox.
             </p>
 
+            {/* Wired to /api/beehiiv → lib/beehiiv.ts → addSubscriber() */}
             <EmailForm />
+
             <p className="mt-3 text-xs font-light text-stone-700">
               No spam, ever. Unsubscribe anytime.
             </p>
@@ -424,43 +414,49 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* PRODUCTS */}
-      <section className="container-site pb-24">
-        <div className="mb-10 flex items-end justify-between">
-          <div>
-            <div className="mb-2 text-xs font-medium uppercase tracking-[0.18em] text-green-500">
-              Our resources
+      {/* ── FEATURED PRODUCTS ── */}
+      {featuredProducts.length > 0 && (
+        <section className="container-site pb-24">
+          <div className="mb-10 flex items-end justify-between">
+            <div>
+              <div className="mb-2 text-xs font-medium uppercase tracking-[0.18em] text-green-500">
+                Our resources
+              </div>
+              <h2 className="section-title">
+                Ready to print,{" "}
+                <em className="font-light italic text-stone-800">
+                  ready to teach
+                </em>
+              </h2>
             </div>
-            <h2 className="section-title">
-              Ready to print, <em className="font-light italic text-stone-800">ready to teach</em>
-            </h2>
+
+            <Link
+              href="/products"
+              className="flex items-center gap-1.5 border-b border-stone-300 pb-0.5 text-sm font-medium text-stone-800 transition-colors hover:text-stone-900"
+            >
+              View all resources
+              <svg className="h-4 w-4" viewBox="0 0 20 20" fill="none">
+                <path
+                  d="M4 10H16M12 6L16 10L12 14"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </Link>
           </div>
 
-          <Link
-            href="/products"
-            className="flex items-center gap-1.5 border-b border-stone-300 pb-0.5 text-sm font-medium text-stone-800 transition-colors hover:text-stone-900"
-          >
-            View all resources
-            <svg className="h-4 w-4" viewBox="0 0 20 20" fill="none">
-              <path
-                d="M4 10H16M12 6L16 10L12 14"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-          </Link>
-        </div>
+          {/* Cards powered by real product data — no hardcoded products */}
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
+            {featuredProducts.map((product) => (
+              <ProductCard key={product.id} product={product} />
+            ))}
+          </div>
+        </section>
+      )}
 
-        <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
-          {products.map((product) => (
-            <ProductCard key={product.id} product={product} />
-          ))}
-        </div>
-      </section>
-
-      {/* HOW IT WORKS */}
+      {/* ── HOW IT WORKS ── */}
       <section className="border-y border-stone-300 bg-stone-200 px-6 py-24 md:px-8">
         <div className="container-site">
           <div className="mb-14 text-center">
@@ -513,7 +509,7 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* VALUE PROPS */}
+      {/* ── VALUE PROPS ── */}
       <section className="container-site grid grid-cols-1 items-center gap-16 py-24 lg:grid-cols-2">
         <div>
           <h2 className="mb-5 text-4xl font-semibold leading-tight tracking-tight text-stone-900">
@@ -523,7 +519,9 @@ export default function HomePage() {
           </h2>
 
           <p className="mb-9 max-w-md text-sm font-light leading-relaxed text-stone-800">
-            Every resource in the Grace N Growth library is designed with the real classroom in mind — practical, printable, and ready to use without modification.
+            Every resource in the Grace N Growth library is designed with the
+            real classroom in mind — practical, printable, and ready to use
+            without modification.
           </p>
 
           <div className="flex flex-col gap-5">
@@ -548,11 +546,15 @@ export default function HomePage() {
               },
             ].map(({ icon, title, desc, bg }) => (
               <div key={title} className="flex items-start gap-4">
-                <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border text-sm ${bg}`}>
+                <div
+                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border text-sm ${bg}`}
+                >
                   {icon}
                 </div>
                 <div>
-                  <div className="mb-1 text-sm font-semibold text-stone-900">{title}</div>
+                  <div className="mb-1 text-sm font-semibold text-stone-900">
+                    {title}
+                  </div>
                   <div className="text-xs font-light leading-relaxed text-stone-800">
                     {desc}
                   </div>
@@ -598,12 +600,16 @@ export default function HomePage() {
                 key={title}
                 className="flex items-center gap-4 rounded-xl border border-stone-300 bg-cream-100 px-4 py-4 shadow-soft"
               >
-                <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border text-base ${bg}`}>
+                <div
+                  className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border text-base ${bg}`}
+                >
                   {icon}
                 </div>
 
                 <div className="flex-1">
-                  <div className="text-sm font-semibold text-stone-900">{title}</div>
+                  <div className="text-sm font-semibold text-stone-900">
+                    {title}
+                  </div>
                   <div className="text-xs font-light text-stone-700">{sub}</div>
                 </div>
 
@@ -616,7 +622,7 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* FOOTER CTA */}
+      {/* ── FOOTER CTA ── */}
       <section className="container-site pb-24">
         <div className="relative grid grid-cols-1 items-center gap-12 overflow-hidden rounded-3xl bg-stone-900 p-14 lg:grid-cols-[1fr_auto]">
           <div className="pointer-events-none absolute right-0 top-0 h-80 w-80 bg-footer-blue-glow" />
@@ -630,15 +636,20 @@ export default function HomePage() {
             <h2 className="mb-3 text-4xl font-semibold leading-tight tracking-tight text-cream-100">
               Free ideas for your
               <br />
-              <em className="font-light italic text-blue-300">classroom &amp; home</em>
+              <em className="font-light italic text-blue-300">
+                classroom &amp; home
+              </em>
             </h2>
 
             <p className="max-w-md text-sm font-light leading-relaxed text-stone-500">
-              Get free printables, lesson ideas, and early access to new resources — sent to teachers and homeschool moms who want to teach with confidence.
+              Get free printables, lesson ideas, and early access to new
+              resources — sent to teachers and homeschool moms who want to teach
+              with confidence.
             </p>
           </div>
 
           <div className="relative flex min-w-[280px] flex-col gap-3">
+            {/* Dark variant — same /api/beehiiv route */}
             <EmailForm dark={true} buttonText="Join for free" />
             <p className="text-xs font-light text-stone-500">
               No spam. Unsubscribe anytime.
@@ -647,7 +658,7 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* FOOTER */}
+      {/* ── FOOTER ── */}
       <footer className="border-t border-stone-300 bg-stone-200 py-14">
         <div className="container-site">
           <div className="mb-10 grid grid-cols-1 gap-10 md:grid-cols-4">
@@ -668,7 +679,8 @@ export default function HomePage() {
               </div>
 
               <p className="max-w-xs text-xs font-light leading-relaxed text-stone-700">
-                Faith-based printable resources for Sunday school teachers and homeschool moms who want to teach with confidence and joy.
+                Faith-based printable resources for Sunday school teachers and
+                homeschool moms who want to teach with confidence and joy.
               </p>
             </div>
 
@@ -714,7 +726,9 @@ export default function HomePage() {
           </div>
 
           <div className="flex flex-col items-center justify-between gap-3 border-t border-stone-300 pt-7 text-xs font-light text-stone-700 md:flex-row">
-            <span>© {new Date().getFullYear()} Grace N Growth. All rights reserved.</span>
+            <span>
+              © {new Date().getFullYear()} Grace N Growth. All rights reserved.
+            </span>
 
             <div className="flex gap-5">
               <Link href="/privacy" className="transition-colors hover:text-stone-900">
